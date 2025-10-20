@@ -1,0 +1,166 @@
+package com.createCode.builder;
+
+import com.createCode.bean.Constants;
+import com.createCode.bean.FieldInfo;
+import com.createCode.bean.TableInfo;
+import com.createCode.utils.DateUtils;
+import com.createCode.utils.StringUtils;
+import org.apache.commons.lang3.ArrayUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
+
+public class BuildQuery {
+
+    private static final Logger logger = LoggerFactory.getLogger(BuildQuery.class);
+
+    public static void execute(TableInfo tableInfo) {
+        File folder = new File(Constants.PATH_QUERY);
+        if (!folder.exists()) {
+            folder.mkdirs();
+        }
+
+        String className = tableInfo.getBeanName() + Constants.SUFFIX_BEAN_PARAM;
+
+        File poFile = new File(folder, className + ".java");
+        OutputStream out = null;
+        OutputStreamWriter outW = null;
+        BufferedWriter bw = null;
+
+        try {
+
+            bw = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(poFile), "utf8"));
+            bw.write("package " + Constants.PACKAGE_QUERY + ";");
+            bw.newLine();
+            bw.newLine();
+
+            if (tableInfo.getHaveDate() || tableInfo.getHaveDateTime()) {
+                bw.write("import java.util.Date;");
+                bw.newLine();
+            }
+
+            if (tableInfo.getHaveBigDecimal()) {
+                bw.write("import java.math.BigDecimal;");
+            }
+            bw.newLine();
+            bw.newLine();
+
+            //Building Class Annotations
+            BuildComment.createClassComment(bw, tableInfo.getComment() + "查询对象");
+            bw.write("public class " + className + " extends BaseQuery {");
+            bw.newLine();
+            bw.newLine();
+
+            List<FieldInfo> extendList = new ArrayList<FieldInfo>();
+            for (FieldInfo field : tableInfo.getFieldList()) {
+                BuildComment.createFieldComment(bw, field.getComment());
+                bw.write("\t" + Constants.PRIVATE + field.getJavaType() + " " + field.getPropertyName() + ";");
+                bw.newLine();
+                bw.newLine();
+
+                /**
+                 * 如果是String类型就加入模糊查询字段
+                 */
+                if (ArrayUtils.contains(Constants.SQL_STRING_TYPE, field.getSqlType())) {
+                    String propertyName = field.getPropertyName() + Constants.SUFFIX_BEAN_QUERY_FUZZY;
+                    bw.write("\t" + Constants.PRIVATE + field.getJavaType() + " " + field.getPropertyName() + Constants.SUFFIX_BEAN_QUERY_FUZZY + ";");
+                    bw.newLine();
+                    bw.newLine();
+
+                    FieldInfo fuzzyField = new FieldInfo();
+                    fuzzyField.setJavaType(field.getJavaType());
+                    fuzzyField.setPropertyName(propertyName);
+                    extendList.add(fuzzyField);
+//                    bw.write("}");
+                }
+
+                if (ArrayUtils.contains(Constants.SQL_DATE_TYPES, field.getSqlType()) || ArrayUtils.contains(Constants.SQL_DATE_TIME_TYPES, field.getSqlType())) {
+                    bw.write("\t" + Constants.PRIVATE + " String " + field.getPropertyName() + Constants.SUFFIX_BEAN_QUERY_TIME_START + ";");
+                    bw.newLine();
+                    bw.newLine();
+
+                    bw.write("\t" + Constants.PRIVATE + " String " + field.getPropertyName() + Constants.SUFFIX_BEAN_QUERY_TIME_END + ";");
+                    bw.newLine();
+                    bw.newLine();
+
+                    FieldInfo timeStartField = new FieldInfo();
+                    timeStartField.setJavaType("String");
+                    timeStartField.setPropertyName(field.getPropertyName() + Constants.SUFFIX_BEAN_QUERY_TIME_START);
+                    extendList.add(timeStartField);
+
+                    FieldInfo timeEndField = new FieldInfo();
+                    timeEndField.setJavaType("String");
+                    timeEndField.setPropertyName(field.getPropertyName() + Constants.SUFFIX_BEAN_QUERY_TIME_END);
+                    extendList.add(timeEndField);
+                }
+            }
+
+//            List<FieldInfo> fieldInfoList = tableInfo.getFieldList();
+            buildGetSet(bw, tableInfo.getFieldList());
+            buildGetSet(bw, tableInfo.getFieldExtendList());
+            bw.write("}");
+            bw.flush();
+
+        } catch (Exception e) {
+            logger.error("创建po失败", e);
+        } finally {
+            if (bw != null) {
+                try {
+                    bw.close();
+                } catch (IOException exception) {
+                    exception.printStackTrace();
+                }
+            }
+            if (outW != null) {
+                try {
+                    outW.close();
+                } catch (IOException exception) {
+                    exception.printStackTrace();
+                }
+            }
+            if (out != null) {
+                try {
+                    out.close();
+                } catch (IOException exception) {
+                    exception.printStackTrace();
+                }
+            }
+        }
+        /*File file = new File(folder, tableInfo.getBeanName() + ".java");
+        try {
+            file.createNewFile();
+        } catch (IOException e) {
+            e.printStackTrace();
+
+        }*/
+    }
+
+    private static void buildGetSet(BufferedWriter bw, List<FieldInfo> fieldInfoList) throws IOException {
+
+        for (FieldInfo field : fieldInfoList) {
+            //set method
+            String tempField = StringUtils.upperCaseFirstLetter(field.getPropertyName());
+            bw.write("\tpublic void set" + tempField + "(" + field.getJavaType() + " " + field.getPropertyName() + ") {");
+            bw.newLine();
+//                bw.write("\t\treturn " + field.getPropertyName() + ";");
+            bw.write("\t\tthis." + field.getPropertyName() + " = " + field.getPropertyName() + ";");
+            bw.newLine();
+            bw.write("\t}");
+            bw.newLine();
+            bw.newLine();
+
+            //get method
+            bw.write("\tpublic " + field.getJavaType() + " get" + tempField + "()" + " {");
+            bw.newLine();
+//                bw.write("\t\tthis." + field.getPropertyName() + "=" + field.getPropertyName() + ";");
+            bw.write("\t\treturn this." + field.getPropertyName() + ";");
+            bw.newLine();
+            bw.write("\t}");
+            bw.newLine();
+            bw.newLine();
+        }
+    }
+}
